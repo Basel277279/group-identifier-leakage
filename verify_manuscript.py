@@ -380,7 +380,10 @@ def check_placebo_claim(r, main):
     else:
         r.bad.append('§4.1: could not find the "of the eighteen" claim')
 
-    m = re.search(r'at\s+twenty-four seeds they are ([−+-][\d.]+), '
+    # "seeds" is optional: the journal copy shortens this to "at twenty-four
+    # they are". A regex that insists on the longer wording stops checking
+    # silently, which is the one failure mode a checker must not have.
+    m = re.search(r'at\s+twenty-four(?:\s+seeds)? they are ([−+-][\d.]+), '
                   r'([−+-][\d.]+) and ([−+-][\d.]+)', flat)
     if m:
         low = vals.sort_values().head(3).to_numpy()
@@ -402,19 +405,24 @@ def check_floats_are_cited(r, main, sup, asm):
     renumbering request at proof stage.
     """
     body = re.sub(r'\s+', ' ', main)
-    n_figs = len(re.findall(r'^Figure (\d+)\.', asm, re.M))
-    r.note('five figure captions exist', n_figs == 5,
-           'found %d in assemble_manuscript.py' % n_figs)
+    n_figs = len(re.findall(r'^Fig(?:ure|\.)\s*(\d+)\.', asm, re.M))
+    r.note('seven figure captions exist', n_figs == 7,
+           'found %d in assemble_manuscript.py, which is behind the submitted '
+           'manuscript if that number is five' % n_figs)
 
     # P3_main.md carries no captions -- they live in assemble_manuscript.py --
-    # so every "Figure N" in it is a citation.
-    for n in range(1, n_figs + 1):
-        hits = len(re.findall(r'Figure %d\b' % n, body))
+    # so every "Figure N" in it is a citation. Figures 1 and 6 are cited only
+    # by panel ("Fig. 1a"), so the trailing letter must be allowed.
+    for n in range(1, max(n_figs, 7) + 1):
+        hits = len(re.findall(r'Fig(?:ure|\.)\s*%d' % n, body))
         r.note('Figure %d is cited in the text' % n, hits >= 1,
                'no sentence refers to it')
 
     order, seen = [], set()
-    for m in re.finditer(r'Figure (\d+)\b', body):
+    # Accepts both wordings and a trailing panel letter: the working copy says
+    # "Figure 5", the journal copy "Fig. 5a". A pattern that matched only the
+    # first silently stopped seeing Figures 1 and 6, which are cited by panel.
+    for m in re.finditer(r'Fig(?:ure|\.)\s*(\d+)', body):
         k = int(m.group(1))
         if k not in seen:
             seen.add(k)
@@ -596,7 +604,8 @@ def check_nm_rule_effect(r, sup):
     before, after = 'no completeness rule', 'twelve months required'
     flat = re.sub(r'\s+', ' ', sup)
 
-    m = re.search(r'150 m radius from \+([\d.]+) to \+([\d.]+) and its 8\+ '
+    # "radius" is optional: the journal copy writes "at 150 m from".
+    m = re.search(r'150 m(?: radius)? from \+([\d.]+) to \+([\d.]+) and its 8\+ '
                   r'occupancy cell from \+([\d.]+) to \+([\d.]+)', flat)
     if m:
         for i, (rule, meas) in enumerate(((before, 'state inflation'),
@@ -608,7 +617,8 @@ def check_nm_rule_effect(r, sup):
     else:
         r.bad.append('§S2.3: could not find the rule-effect before/after pair')
 
-    m = re.search(r'from R² ([\d.]+) to ([\d.]+) in Table 6', flat)
+    # The trailing "in Table 6" is optional for the same reason as above.
+    m = re.search(r'from R² (\d+\.\d+) to (\d+\.\d+)(?: in Table 6)?', flat)
     if m:
         for i, rule in enumerate((before, after)):
             r.cell('§S2.3 pad-grouped R2, %s' % rule, float(m.group(i + 1)),
@@ -647,7 +657,8 @@ def check_oh_audit(r, main, sup):
     else:
         r.bad.append('§2: could not find the Ohio covariate-audit pair')
 
-    m = re.search(r"removal moved Ohio's inflation by \+([\d.]+)",
+    # \d+\.\d+ rather than [\d.]+, which swallows the sentence's full stop.
+    m = re.search(r"removal moved Ohio's inflation by \+(\d+\.\d+)",
                   re.sub(r'\s+', ' ', sup))
     if m:
         r.cell('§S2.5 size of the move', float(m.group(1)), without - with_it)
@@ -704,8 +715,39 @@ def check_coord_verdicts(r, main, asm):
 
 
 def check_tableS5(r, sup):
+    """The achieved held-out fractions, from proxy_compare.csv.
+
+    This table carried no number until the December revision, so nothing could
+    locate it and its eighteen cells went unchecked. They are the `held_out`
+    column of the file Table 6 is printed from, which is what makes the claim
+    in Table 6's caption -- every scheme holds out 20.0% to 25.0% of the wells
+    -- a statement about the runs rather than about the design.
+    """
+    body, head = table_after(sup, 'Table S5. The share of the wells')
+    pc = pd.read_csv(P.out('proxy_compare.csv'))
+    name = {'pad reference': ('pad (register)', 'pad (inferred)'),
+            'random': ('random',), 'operator': ('operator',),
+            'spud year': ('spud year',),
+            'spatial block, 10 km': ('spatial 10 km',),
+            'spatial block, 25 km': ('spatial 25 km',)}
+    for row in body:
+        label = row[0].strip()
+        if label not in name:
+            r.bad.append('Table S5: unexpected row %r' % label)
+            continue
+        for i, st in enumerate(head[1:], start=1):
+            sub = pc[(pc.state == st.strip())
+                     & (pc.scheme.isin(name[label]))]
+            if sub.empty:
+                r.bad.append('Table S5 %s %s: no result row' % (st, label))
+                continue
+            r.cell('Table S5 %s %s' % (st.strip(), label),
+                   num(row[i]), 100.0 * float(sub.held_out.iloc[0]), places=1)
+
+
+def check_tableS6(r, sup):
     """ICC against uniqueness, from covariate_audit.csv."""
-    body, _ = table_after(sup, 'Table S5. The measure that failed')
+    body, _ = table_after(sup, 'Table S6. The measure that failed')
     c = pd.read_csv(P.out('covariate_audit.csv'))
     c = c[c.covariate == 'elevation'].set_index('state')
     order = ['Pennsylvania', 'Ohio', 'New Mexico', 'Colorado']
@@ -714,30 +756,36 @@ def check_tableS5(r, sup):
         key = row[0].strip().lower()
         if key in want:
             for st, cell in zip(order, row[1:]):
-                r.cell('Table S5 %s %s' % (st, key), num(cell),
+                r.cell('Table S6 %s %s' % (st, key), num(cell),
                        c.loc[st, want[key]])
         elif 'unique to one pad' in key:
             for st, cell in zip(order, row[1:]):
-                r.cell('Table S5 %s uniqueness' % st, num(cell),
+                r.cell('Table S6 %s uniqueness' % st, num(cell),
                        100 * c.loc[st, 'uniq_share'], places=1)
 
 
-def check_tableS6(r, sup):
+def check_tableS7(r, sup):
     """Placeholder zeros recoded, from zero_depth_check.csv."""
-    body, _ = table_after(sup, 'Table S6. Recoding the placeholder zeros')
+    body, _ = table_after(sup, 'Table S7. Recoding the placeholder zeros')
     z = pd.read_csv(P.out('zero_depth_check.csv'))
     for row in body:
         st = row[0].strip()
         g = z[z.state == st].set_index('treatment').inflation
         a, b = float(g['as published']), float(g['zeros recoded NaN'])
-        r.cell('Table S6 %s as published' % st, num(row[1]), a, places=4)
-        r.cell('Table S6 %s recoded' % st, num(row[2]), b, places=4)
-        r.cell('Table S6 %s change' % st, num(row[3]), b - a, places=4)
+        # The table prints three decimals, so that its three columns reconcile
+        # as printed: at four, New Mexico reads 0.0449 - 0.0413 = 0.0036
+        # against a change of 0.0035, each cell correctly rounded and the row
+        # not adding up. The precision is read off the cell rather than fixed
+        # here, so the check follows the table if it is ever reset.
+        dp = max(len(c.strip().split('.')[-1]) for c in row[1:4])
+        r.cell('Table S7 %s as published' % st, num(row[1]), a, places=dp)
+        r.cell('Table S7 %s recoded' % st, num(row[2]), b, places=dp)
+        r.cell('Table S7 %s change' % st, num(row[3]), b - a, places=dp)
 
 
-def check_tableS7(r, sup):
+def check_tableS8(r, sup):
     """Occupancy by era, from occupancy_trend.csv."""
-    body, head = table_after(sup, 'Table S7. Mean occupancy of the pad')
+    body, head = table_after(sup, 'Table S8. Mean occupancy of the pad')
     states = head[1:]
     o = pd.read_csv(P.out('occupancy_trend.csv')).set_index(['state', 'era'])
     for row in body:
@@ -747,9 +795,9 @@ def check_tableS7(r, sup):
                 continue
             key = (st, era)
             if key not in o.index:
-                r.bad.append('Table S7 %s %s: no result row' % (st, era))
+                r.bad.append('Table S8 %s %s: no result row' % (st, era))
                 continue
-            r.cell('Table S7 %s %s' % (st, era), num(cell),
+            r.cell('Table S8 %s %s' % (st, era), num(cell),
                    o.loc[key, 'per_well_mean'], places=1)
 
 
@@ -881,6 +929,7 @@ CHECKS = [
     ('Table S5', check_tableS5, 'sup'),
     ('Table S6', check_tableS6, 'sup'),
     ('Table S7', check_tableS7, 'sup'),
+    ('Table S8', check_tableS8, 'sup'),
 ]
 
 LIMITS = """
