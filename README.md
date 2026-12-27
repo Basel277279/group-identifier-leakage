@@ -5,8 +5,8 @@ School of Energy Resources, China University of Geosciences (Beijing),
 Beijing 100083, China
 Corresponding author: Basel Alrawi, <basel@email.cugb.edu.cn>
 
-Analysis code, one result file per experiment, and the five figures for the
-paper above, submitted to *Computers & Geosciences*.
+Analysis code, one result file per experiment, and the seven figures for the
+paper above, submitted to *Natural Resources Research*.
 
 **What the code does.** Machine-learning studies of unconventional well
 productivity are usually validated by splitting wells at random. Wells are not
@@ -38,7 +38,7 @@ python3 -m pip install -r requirements.txt
 
 python3 test_infer_pads.py --quick      # the test suite, ~4 s
 python3 example_diagnostic.py           # the method on one worked example, ~30 s
-python3 reproduce_figures.py            # redraw all five paper figures, <1 min
+python3 reproduce_figures.py            # redraw all seven paper figures, <1 min
 ```
 
 Those three commands are the whole of what this repository can be checked by
@@ -84,7 +84,7 @@ outlines, so it is not pixel-identical to the published file, and
 `reproduce_figures.py` says so. If none of the listed faces is available the
 figure scripts stop rather than let matplotlib substitute DejaVu Sans, which
 this journal does not accept and which changes the size of every figure. Only
-`make_figureN.py` and `reproduce_figures.py` need a font; the test, the
+`make_figN_*.py` and `reproduce_figures.py` need a font; the test, the
 worked example and every experiment run without one.
 
 Two optional extras are needed only to rebuild a state table from the
@@ -179,16 +179,18 @@ faults.
 
 ## Reproducing the paper
 
-### The five figures — from this repository alone
+### The figures — six from this repository alone, one with the data
 
 ```sh
 python3 reproduce_figures.py
 ```
 
-No figure reads the raw data; each reads result CSVs and nothing else, and all
-twenty result tables are in this repository. So the figures are reproducible
-from the code here with no download at all, in under a minute. The script
-redraws all five and then compares each one with the copy that shipped, and it
+No figure reads the raw data. Six read result CSVs and nothing else, and all
+twenty result tables are in this repository, so those are reproducible from the
+code here with no download at all, in under a minute. Figure 1, the study-area
+map, also needs the four derived state tables of `Data/`, and is skipped with a
+message when they are absent. The script redraws what it can and compares each
+one with the copy that shipped, and it
 fails unless every redrawn figure is **pixel for pixel** the published one. It
 reports byte identity as well, but does not require it: matplotlib compresses a
 PNG through the zlib that comes with your Python, so the same image deflates to
@@ -215,16 +217,50 @@ The vector PDFs beside them are not compared: matplotlib writes a
 rebuilt PDF differs in that one field on every machine, every time, and is
 identical everywhere else.
 
-| figure | reads | written by |
-|---|---|---|
-| Fig 1 | `recovery_sweep.csv` | `recovery_sweep.py` |
-| Fig 2 | `fig_data.csv` | `fig_compute.py`, then `co_fig.py` |
-| Fig 3 | `radius_sweep.csv`, `radius_fine.csv` | `radius_sweep.py`, `radius_fine.py` |
-| Fig 4 | `fig5_data.csv` | `fig5_compute.py` |
-| Fig 5 | `proxy_compare.csv` | `proxy_compare.py` |
+| figure | drawn by | reads | written by |
+|---|---|---|---|
+| Fig 1 | `make_fig1_map.py` | the four state tables in `Data/`, `oh_register.csv`, `us_states_10m.json` | `load_states.py` applies the experiment's own filters |
+| Fig 2 | `make_fig2_recovery.py` | `recovery_sweep.csv` | `recovery_sweep.py` |
+| Fig 3 | `make_fig3_occupancy.py` | `fig_data.csv`, `co_gradient.csv` | `fig_compute.py`, then `co_fig.py` |
+| Fig 4 | `make_fig4_radius.py` | `radius_sweep.csv`, `radius_fine.csv` | `radius_sweep.py`, `radius_fine.py` |
+| Fig 5 | `make_fig5_mechanism.py` | `fig5_data.csv` | `fig5_compute.py` |
+| Fig 6 | `make_fig6_audit.py` | `covariate_audit.csv` | `covariate_audit.py` |
+| Fig 7 | `make_fig7_proxies.py` | `proxy_compare.csv` | `proxy_compare.py` |
 
-Figures are numbered by order of first citation, so `make_figureN.py` writes
-`FigN_*`. Each is written at its final printed width and at 1000 dpi, and
+Figures are numbered by order of first citation, and each script is named for
+the figure it writes: `make_figN_*.py` writes `FigN_*`. Version 2 renumbered
+them — see CHANGELOG.md.
+
+Each script writes a PDF and a PNG. The PDF is the vector original and the PNG
+is at least 1000 dpi at the printed width.
+
+### The artwork the journal received
+
+```sh
+python3 make_tiffs.py            # Fig1.tif .. Fig7.tif
+python3 make_tiffs.py --check    # measure them, write nothing
+```
+
+The figures are drawn 174 mm wide and saved with a tight bounding box, so the
+PDF on disk is 155–172 mm of ink and reaches its printed size by being
+enlarged into the journal's 174 mm column. `make_tiffs.py` does that
+enlargement here rather than leaving it to a typesetter: each PDF is
+rasterised at whatever resolution lands on 4110 px and the TIFF then declares
+600 dpi, so 4110 px is exactly 174 mm. The point of doing it here is that the
+lettering size becomes a measurable property of the delivered file.
+
+### Checking the figures against the tables
+
+```sh
+python3 verify_figures.py
+```
+
+`reproduce_figures.py` asks whether a redrawn figure matches the one that
+shipped. `verify_figures.py` asks the different and stronger question: whether
+what is drawn matches what the result tables say. It re-runs each script with
+`savefig` intercepted, harvests every marker, line vertex and annotation anchor
+from the figure in memory, and matches the coordinates against the CSV the
+script read. It does not depend on the typeface, so it passes on any machine. Each is written at its final printed width and at 1000 dpi, and
 `save()` measures the file it wrote and raises the dpi if it came out short
 rather than trusting the bounding box.
 
@@ -234,10 +270,10 @@ The twenty result CSVs are regenerated by the experiments, and the experiments
 read the four states' derived well tables. Those tables are research data
 rather than code, they come to about 139 MB, and they are archived with a DOI:
 
-> Alrawi, B., Huang, W., Mao, X., 2026. Derived tables and analysis code for
-> "Group-identifier leakage in unconventional production models: ordinary
-> covariates identify the well pad". Zenodo.
-> <https://doi.org/10.5281/zenodo.22998446>
+> Alrawi, B., Huang, W., Mao, X., 2026. Derived well tables, analysis code and
+> figures for: Group-identifier leakage in unconventional production models:
+> ordinary covariates identify the well pad. Zenodo.
+> <https://doi.org/10.5281/zenodo.22998445>
 
 Download that record, and copy its `Data/` folder into this one, so that the
 tree reads:
@@ -328,7 +364,7 @@ one splitter and returns R², MAE, the fold count and the group count. Read
 | build | `nm_build.py`, `oh_build.py`, `co_build.py`, `co_analysis.py`, `nm_check.py` |
 | the engine | `p3_paths.py`, `leakage_experiment.py` |
 | experiments | `pad_size_gradient.py`, `recovery_sweep.py`, `radius_sweep.py`, `radius_fine.py`, `proxy_compare.py`, `holdout_test.py`, `mechanism_test.py`, `fig5_compute.py`, `fig_compute.py`, `co_fig.py` |
-| figures | `make_figure1.py` … `make_figure5.py` |
+| figures | `make_fig1_map.py` … `make_fig7_proxies.py`, `load_states.py`, `make_tiffs.py` |
 | tests and audits | `test_infer_pads.py`, `example_diagnostic.py`, `oh_feat_audit.py`, `nm_feat_audit.py`, `nm_rule_effect.py`, `zero_depth_check.py`, `nm_provenance.py`, `pod_check.py`, `audit_targets.py`, `co_window_scan.py`, `co_admit_scan.py`, `verify_manuscript.py`, `verify_manifest.py` |
 | quoted in the text | `register_vs_inferred.py`, `covariate_audit.py`, `cluster_structure.py`, `occupancy_trend.py`, `operator_vintage.py` |
 | provenance | `make_sources.py`, `make_dictionary.py` |
@@ -372,7 +408,7 @@ downloads; `SOURCES.md` records where each of the 82 came from.
 
 Cite the archived version, which cannot change:
 
-> Alrawi, B., Huang, W., Mao, X., 2026. Derived tables and analysis code for
-> "Group-identifier leakage in unconventional production models: ordinary
-> covariates identify the well pad". Zenodo.
-> <https://doi.org/10.5281/zenodo.22998446>
+> Alrawi, B., Huang, W., Mao, X., 2026. Derived well tables, analysis code and
+> figures for: Group-identifier leakage in unconventional production models:
+> ordinary covariates identify the well pad. Zenodo.
+> <https://doi.org/10.5281/zenodo.22998445>

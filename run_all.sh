@@ -73,16 +73,18 @@ run "held-out fraction"       holdout_test.py
 run "mechanism test"          mechanism_test.py
 # ORDER MATTERS: co_fig.py rewrites only fig_data.csv's Colorado rows and keeps
 # the other three states from fig_compute.py, so fig_compute.py must run FIRST.
-# The reverse order leaves fig_data.csv with three states and Figure 2 silently
+# The reverse order leaves fig_data.csv with three states and Figure 3 silently
 # loses Colorado.
-run "figure 2 data"           fig_compute.py
-run "figure 2 data, Colorado" co_fig.py
-run "figure 4 data"           fig5_compute.py
+run "figure 3 data"           fig_compute.py
+run "figure 3 data, Colorado" co_fig.py
+run "figure 5 data"           fig5_compute.py
 
 echo "=== stage 4: figures ================================================"
-for i in 1 2 3 4 5; do
-  printf '### %-26s %s\n' "figure $i" "$(date +%T)"
-  python3 "make_figure$i.py" > "log_make_figure$i.out" 2>&1
+for s in make_fig1_map make_fig2_recovery make_fig3_occupancy \
+         make_fig4_radius make_fig5_mechanism make_fig6_audit \
+         make_fig7_proxies; do
+  printf '### %-26s %s\n' "$s" "$(date +%T)"
+  python3 "$s.py" > "log_$s.out" 2>&1
 done
 
 echo "=== stage 5: the data dictionary ===================================="

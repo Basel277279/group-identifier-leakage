@@ -1,11 +1,13 @@
-"""Redraw all five figures of the paper from the result tables in this folder.
+"""Redraw all seven figures of the paper from the tables in this folder.
 
     python3 reproduce_figures.py            redraw and compare
     python3 reproduce_figures.py --render   redraw only, no comparison
 
 Requires nothing beyond this repository: no download, no `Data/` folder, no
-regulator files. Each `make_figureN.py` reads result CSVs only, so the five
-figures are reproducible from the code and the twenty result tables beside it.
+regulator files. Six of the seven scripts read result CSVs only, so those figures are
+reproducible from the code and the result tables beside it; Figure 1 also needs
+the derived state tables of `Data/`, and is skipped with a message when they
+are absent.
 Runs in under a minute.
 
 WHAT IS CHECKED
@@ -57,8 +59,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # deposited figures were drawn with. Pixel identity is then out of
 # reach, and the run reports that rather than failing.
 FONT_DIFFERS = []
-NAMES = ['Fig1_recovery', 'Fig2_occupancy', 'Fig3_radius', 'Fig4_mechanism',
-         'Fig5_proxies']
+# (script, output stem), in the paper's figure order. Figure 1 is first and is
+# the one figure that needs the derived state tables in Data/; the other six
+# draw from the result tables beside this script.
+SCRIPTS = [('make_fig1_map.py', 'Fig1_map'),
+           ('make_fig2_recovery.py', 'Fig2_recovery'),
+           ('make_fig3_occupancy.py', 'Fig3_occupancy'),
+           ('make_fig4_radius.py', 'Fig4_radius'),
+           ('make_fig5_mechanism.py', 'Fig5_mechanism'),
+           ('make_fig6_audit.py', 'Fig6_audit'),
+           ('make_fig7_proxies.py', 'Fig7_proxies')]
+NAMES = [s for _, s in SCRIPTS]
+
+# Figure 1 plots the modelled wells themselves, so it needs the four derived
+# state tables. They are research data rather than code and are archived
+# separately, so a clean checkout of this repository does not have them. That
+# is the normal state, not a fault: the figure is skipped with a message and
+# the other six are redrawn and compared as usual.
+NEEDS_DATA = {'make_fig1_map.py'}
+
+
+def data_present():
+    import p3_paths as P
+    return all(os.path.exists(p) for p in (
+        P.pa('P2_wells_with_logs.csv'), P.oh('oh_analysis.csv'),
+        P.nmcsv('nm_well_summary.csv'), P.co('co_analysis.csv')))
 
 
 def png_chunks(blob):
@@ -193,10 +218,15 @@ def main():
     drift = versions()
     before = {n: read(os.path.join(HERE, n + '.png')) for n in NAMES}
 
-    for i in (1, 2, 3, 4, 5):
-        script = 'make_figure%d.py' % i
+    skipped = []
+    for i, (script, stem) in enumerate(SCRIPTS, start=1):
+        if script in NEEDS_DATA and not data_present():
+            print('### figure %d  (%s)  SKIPPED: needs the derived state '
+                  'tables in Data/' % (i, script), flush=True)
+            skipped.append(stem)
+            continue
         print('### figure %d  (%s)' % (i, script), flush=True)
-        log = os.path.join(HERE, 'log_make_figure%d.out' % i)
+        log = os.path.join(HERE, 'log_%s.out' % script[:-3])
         with open(log, 'w', encoding='utf-8') as fh:
             r = subprocess.run([sys.executable, script], cwd=HERE,
                                stdout=fh, stderr=subprocess.STDOUT)
@@ -204,10 +234,16 @@ def main():
             print('\n%s exited %d. Its output is in %s'
                   % (script, r.returncode, os.path.basename(log)))
             return 1
+    drawn = [n for n in NAMES if n not in skipped]
+    if skipped:
+        print('\n%s not redrawn: %s. The tables it plots are research data '
+              'rather than\ncode and are archived separately; see '
+              'Data/README.md. Everything else\nbelow is unaffected.'
+              % (', '.join(skipped), 'Data/ is empty'))
 
     if render_only:
         print('\n### rendered, not compared (--render)')
-        for n in NAMES:
+        for n in drawn:
             blob = read(os.path.join(HERE, n + '.png'))
             if blob is None:
                 print('    %-18s NOT WRITTEN' % n)
@@ -228,7 +264,7 @@ def main():
     print('\n### comparing the redrawn figures with the ones that shipped')
     exact = pixel_only = bad = new = unchecked = 0
     detail, rewritten = [], []
-    for n in NAMES:
+    for n in drawn:
         after = read(os.path.join(HERE, n + '.png'))
         if after is None:
             print('    %-18s NOT WRITTEN' % n)
@@ -312,7 +348,7 @@ def main():
               '(`python3 -m pip install pillow`) and run this again.'
               % unchecked)
         return 1
-    print('\nConsole output from each script is in log_make_figureN.out.')
+    print('\nConsole output from each script is in log_make_figN_*.out.')
     return 0
 
 
